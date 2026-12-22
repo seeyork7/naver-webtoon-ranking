@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>네이버 웹툰 주간 통합 순위 가집계 대시보드</title>
+  <style>
+    :root {
+      --naver-green: #00dc64;
+      --naver-green-dark: #00b853;
+      --bg: #f5f7fa;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --up: #ef4444;
+      --down: #3b82f6;
+      --new: #10b981;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px 16px 64px;
+    }
+
+    .container { max-width: 1200px; margin: 0 auto; }
+
+    /* Header */
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .title-area h1 {
+      font-size: 1.5rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      background: var(--naver-green);
+      display: inline-block;
+    }
+    .status-badge {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 0.8rem;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #e8fdf1;
+      color: #047857;
+      font-weight: 600;
+    }
+    .status-badge.local {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .top-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    select, button, .file-label {
+      font-size: 0.875rem;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    select:hover, button:hover, .file-label:hover {
+      border-color: var(--naver-green);
+    }
+    .btn-primary {
+      background: var(--naver-green);
+      border-color: var(--naver-green);
+      color: #ffffff;
+    }
+    .btn-primary:hover {
+      background: var(--naver-green-dark);
+      border-color: var(--naver-green-dark);
+    }
+    input[type="file"] { display: none; }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+    .kpi-value { font-size: 1.35rem; font-weight: 800; margin-top: 4px; color: var(--text); }
+    .kpi-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+
+    /* Weight Panel */
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .panel-header h2 { font-size: 1rem; font-weight: 700; }
+    .weights-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+    }
+    .weight-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .weight-item input[type="range"] {
+      width: 100%;
+      accent-color: var(--naver-green);
+      cursor: pointer;
+    }
+
+    /* Filter Bar */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .day-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .day-tab {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .day-tab.active {
+      background: var(--naver-green);
+      border-color: var(--naver-green);
+      color: #ffffff;
+    }
+    .search-input {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 0.875rem;
+      width: 240px;
+    }
+    .search-input:focus { outline: 2px solid var(--naver-green); border-color: transparent; }
+
+    /* Table */
+    .table-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; min-width: 780px; }
+    th, td {
+      padding: 13px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    th {
+      background: #f9fafb;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    tbody tr { cursor: pointer; transition: background 0.12s; }
+    tbody tr:hover { background: #f3fef7; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .rank-cell { font-weight: 800; font-size: 1rem; white-space: nowrap; }
+    .diff { font-size: 0.78rem; font-weight: 700; margin-left: 6px; }
+    .diff.up { color: var(--up); }
+    .diff.down { color: var(--down); }
+    .diff.same { color: var(--muted); }
+    .diff.new { color: var(--new); }
+
+    .day-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: #f3f4f6;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #374151;
+    }
+    .score-wrap { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+    .score-bar-bg {
+      width: 90px;
+      height: 8px;
+      background: #e5e7eb;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .score-bar-fill {
+      height: 100%;
+      background: var(--naver-green);
+      border-radius: 999px;
+    }
+    .score-num { font-weight: 800; min-width: 44px; text-align: right; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.5);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--card);
+      border-radius: 14px;
+      max-width: 500px;
+      width: 100%;
+      padding: 22px 24px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.18);
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 16px;
+    }
+    .modal-header h3 { font-size: 1.2rem; font-weight: 800; }
+    .close-btn { border: none; background: transparent; font-size: 1.3rem; padding: 0 4px; color: var(--muted); }
+    .metric-row { margin-bottom: 14px; }
+    .metric-row-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      margin-bottom: 4px;
+    }
+    .metric-bar-bg { width: 100%; height: 10px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
+    .metric-bar-fill { height: 100%; background: var(--naver-green); border-radius: 999px; }
+
+    .footer-note {
+      margin-top: 18px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-area">
+        <h1><span class="brand-dot"></span>네이버 웹툰 주간 통합 순위 가집계</h1>
+        <span id="statusBadge" class="status-badge">데이터 확인 중...</span>
+      </div>
+      <div class="top-controls">
+        <select id="weekSelect" title="주차 선택">
+          <option value="">불러오는 중...</option>
+        </select>
+        <label class="file-label" for="fileInput">CSV/JSON 업로드</label>
+        <input type="file" id="fileInput" accept=".csv,.json" />
+        <button id="downloadSampleBtn" type="button">샘플 CSV</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">총 집계 작품 수</div>
+        <div class="kpi-value" id="kpiTotal">-</div>
+        <div class="kpi-sub" id="kpiFilterSub">전체 요일 기준</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">주간 종합 1위</div>
+        <div class="kpi-value" id="kpiTopTitle">-</div>
+        <div class="kpi-sub" id="kpiTopScore">-</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">최고 회차 좋아요</div>
+        <div class="kpi-value" id="kpiMaxLikes">-</div>
+        <div class="kpi-sub" id="kpiMaxLikesTitle">-</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">평균 종합 점수</div>
+        <div class="kpi-value" id="kpiAvgScore">-</div>
+        <div class="kpi-sub">0~100점 정규화 기준</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>실시간 가중치 조절 (비율 자동 환산)</h2>
+        <button id="resetWeightsBtn" type="button">기본값 복원</button>
+      </div>
+      <div class="weights-grid">
+        <div class="weight-item">
+          <label><span>좋아요 수</span><span id="wLikesLabel">40%</span></label>
+          <input type="range" id="wLikes" min="0" max="100" value="40" />
+        </div>
+        <div class="weight-item">
+          <label><span>별점 참여자 수</span><span id="wRatingLabel">25%</span></label>
+          <input type="range" id="wRating" min="0" max="100" value="25" />
+        </div>
+        <div class="weight-item">
+          <label><span>댓글 수 (로그 변환)</span><span id="wCommentsLabel">20%</span></label>
+          <input type="range" id="wComments" min="0" max="100" value="20" />
+        </div>
+        <div class="weight-item">
+          <label><span>관심웹툰 증가량(Δ)</span><span id="wInterestLabel">15%</span></label>
+          <input type="range" id="wInterest" min="0" max="100" value="15" />
+        </div>
+      </div>
+    </section>
+
+    <div class="filter-bar">
+      <div class="day-tabs" id="dayTabs">
+        <button class="day-tab active" data-day="전체">전체</button>
+        <button class="day-tab" data-day="월">월</button>
+        <button class="day-tab" data-day="화">화</button>
+        <button class="day-tab" data-day="수">수</button>
+        <button class="day-tab" data-day="목">목</button>
+        <button class="day-tab" data-day="금">금</button>
+        <button class="day-tab" data-day="토">토</button>
+        <button class="day-tab" data-day="일">일</button>
+      </div>
+      <input type="text" id="searchInput" class="search-input" placeholder="작품명 검색..." />
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>전체 순위</th>
+            <th>작품명</th>
+            <th>요일 (순위)</th>
+            <th class="num">좋아요</th>
+            <th class="num">별점 참여</th>
+            <th class="num">댓글</th>
+            <th class="num">관심 Δ</th>
+            <th class="num">종합 점수</th>
+          </tr>
+        </thead>
+        <tbody id="rankingBody"></tbody>
+      </table>
+    </div>
+
+    <p class="footer-note">
+      * 행을 클릭하면 4대 지표별 정규화 점수 및 가중치 기여도를 확인할 수 있습니다. (댓글 수는 이상치 왜곡 방지를 위해 ln(x+1) 로그 변환 적용)
+    </p>
+  </div>
+
+  <!-- 상세 분석 모달 -->
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalTitle">작품명</h3>
+          <div id="modalSub" style="font-size:0.85rem; color:#6b7280; margin-top:2px;"></div>
+        </div>
+        <button class="close-btn" id="closeModalBtn" type="button">&times;</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    // 1. 기본 샘플 데이터 (로컬 테스트 또는 data/index.json 미생성 시 폴백)
+    const SAMPLE_DATA = [
+      { titleId: "101", title: "신의 탑", day: "월", dayRank: 1, prevTotalRank: 2, likes: 52400, ratingCount: 21500, comments: 4120, interestDelta: 1450 },
+      { titleId: "102", title: "참교육", day: "월", dayRank: 2, prevTotalRank: 3, likes: 48100, ratingCount: 19200, comments: 3250, interestDelta: 1120 },
+      { titleId: "103", title: "뷰티풀 군바리", day: "월", dayRank: 3, prevTotalRank: 8, likes: 31200, ratingCount: 14100, comments: 1890, interestDelta: 420 },
+      { titleId: "201", title: "김부장", day: "화", dayRank: 1, prevTotalRank: 1, likes: 55200, ratingCount: 22800, comments: 3890, interestDelta: 1620 },
+      { titleId: "202", title: "마루는 강쥐", day: "화", dayRank: 2, prevTotalRank: 4, likes: 49800, ratingCount: 18400, comments: 2740, interestDelta: 1950 },
+      { titleId: "203", title: "한림체육관", day: "화", dayRank: 3, prevTotalRank: 11, likes: 29400, ratingCount: 11900, comments: 1420, interestDelta: 510 },
+      { titleId: "301", title: "화산귀환", day: "수", dayRank: 1, prevTotalRank: 5, likes: 61500, ratingCount: 25900, comments: 5310, interestDelta: 2100 },
+      { titleId: "302", title: "전지적 독자 시점", day: "수", dayRank: 2, prevTotalRank: 6, likes: 54300, ratingCount: 23100, comments: 4280, interestDelta: 1580 },
+      { titleId: "303", title: "헬퍼 2", day: "수", dayRank: 3, prevTotalRank: 14, likes: 27800, ratingCount: 10500, comments: 1630, interestDelta: 380 },
+      { titleId: "401", title: "재벌집 막내아들", day: "목", dayRank: 1, prevTotalRank: 7, likes: 46700, ratingCount: 17900, comments: 2950, interestDelta: 1340 },
+      { titleId: "402", title: "나노마신", day: "목", dayRank: 2, prevTotalRank: 9, likes: 41200, ratingCount: 16400, comments: 2180, interestDelta: 980 },
+      { titleId: "403", title: "천마육성", day: "목", dayRank: 3, prevTotalRank: "", likes: 25900, ratingCount: 9800, comments: 1120, interestDelta: 870 },
+      { titleId: "501", title: "외모지상주의", day: "금", dayRank: 1, prevTotalRank: 10, likes: 58900, ratingCount: 24200, comments: 6420, interestDelta: 1490 },
+      { titleId: "502", title: "광마회귀", day: "금", dayRank: 2, prevTotalRank: 12, likes: 44800, ratingCount: 18700, comments: 3120, interestDelta: 1210 },
+      { titleId: "503", title: "역대급 영지 설계사", day: "금", dayRank: 3, prevTotalRank: 13, likes: 47200, ratingCount: 19600, comments: 3580, interestDelta: 1760 },
+      { titleId: "601", title: "99강화나무몽둥이", day: "토", dayRank: 1, prevTotalRank: 15, likes: 43100, ratingCount: 16800, comments: 2890, interestDelta: 1090 },
+      { titleId: "602", title: "프리드로우", day: "토", dayRank: 2, prevTotalRank: 16, likes: 35600, ratingCount: 14200, comments: 2040, interestDelta: 640 },
+      { titleId: "603", title: "호랑이형님", day: "토", dayRank: 3, prevTotalRank: 17, likes: 38900, ratingCount: 15900, comments: 2670, interestDelta: 730 },
+      { titleId: "701", title: "약한영웅", day: "일", dayRank: 1, prevTotalRank: 18, likes: 45200, ratingCount: 18100, comments: 3010, interestDelta: 1180 },
+      { titleId: "702", title: "입학용병", day: "일", dayRank: 2, prevTotalRank: 19, likes: 49100, ratingCount: 20300, comments: 2450, interestDelta: 1410 },
+      { titleId: "703", title: "싸움독학", day: "일", dayRank: 3, prevTotalRank: 20, likes: 36400, ratingCount: 14800, comments: 1920, interestDelta: 690 }
+    ];
+
+    let rawData = [...SAMPLE_DATA];
+    let scoredData = [];
+    let currentDay = "전체";
+    let searchQuery = "";
+
+    const el = {
+      statusBadge: document.getElementById("statusBadge"),
+      weekSelect: document.getElementById("weekSelect"),
+      fileInput: document.getElementById("fileInput"),
+      downloadSampleBtn: document.getElementById("downloadSampleBtn"),
+      resetWeightsBtn: document.getElementById("resetWeightsBtn"),
+      wLikes: document.getElementById("wLikes"),
+      wRating: document.getElementById("wRating"),
+      wComments: document.getElementById("wComments"),
+      wInterest: document.getElementById("wInterest"),
+      wLikesLabel: document.getElementById("wLikesLabel"),
+      wRatingLabel: document.getElementById("wRatingLabel"),
+      wCommentsLabel: document.getElementById("wCommentsLabel"),
+      wInterestLabel: document.getElementById("wInterestLabel"),
+      dayTabs: document.getElementById("dayTabs"),
+      searchInput: document.getElementById("searchInput"),
+      rankingBody: document.getElementById("rankingBody"),
+      kpiTotal: document.getElementById("kpiTotal"),
+      kpiFilterSub: document.getElementById("kpiFilterSub"),
+      kpiTopTitle: document.getElementById("kpiTopTitle"),
+      kpiTopScore: document.getElementById("kpiTopScore"),
+      kpiMaxLikes: document.getElementById("kpiMaxLikes"),
+      kpiMaxLikesTitle: document.getElementById("kpiMaxLikesTitle"),
+      kpiAvgScore: document.getElementById("kpiAvgScore"),
+      detailModal: document.getElementById("detailModal"),
+      modalTitle: document.getElementById("modalTitle"),
+      modalSub: document.getElementById("modalSub"),
+      modalBody: document.getElementById("modalBody"),
+      closeModalBtn: document.getElementById("closeModalBtn")
+    };
+
+    // 2. 가중치 비율 환산
+    function getNormalizedWeights() {
+      const raw = {
+        likes: Number(el.wLikes.value),
+        rating: Number(el.wRating.value),
+        comments: Number(el.wComments.value),
+        interest: Number(el.wInterest.value)
+      };
+      const sum = raw.likes + raw.rating + raw.comments + raw.interest || 1;
+      const norm = {
+        likes: raw.likes / sum,
+        rating: raw.rating / sum,
+        comments: raw.comments / sum,
+        interest: raw.interest / sum
+      };
+      el.wLikesLabel.textContent = `${Math.round(norm.likes * 100)}%`;
+      el.wRatingLabel.textContent = `${Math.round(norm.rating * 100)}%`;
+      el.wCommentsLabel.textContent = `${Math.round(norm.comments * 100)}%`;
+      el.wInterestLabel.textContent = `${Math.round(norm.interest * 100)}%`;
+      return norm;
+    }
+
+    // 3. Min-Max 정규화 + 댓글 로그 변환 가집계 엔진
+    function calculateRankings() {
+      const w = getNormalizedWeights();
+      if (!rawData.length) {
+        scoredData = [];
+        renderTable();
+        return;
+      }
+
+      const likesArr = rawData.map(d => Number(d.likes) || 0);
+      const ratingArr = rawData.map(d => Number(d.ratingCount) || 0);
+      const logCommentsArr = rawData.map(d => Math.log((Number(d.comments) || 0) + 1));
+      const interestArr = rawData.map(d => Number(d.interestDelta) || 0);
+
+      const minMax = (arr) => ({ min: Math.min(...arr), max: Math.max(...arr) });
+      const mmLikes = minMax(likesArr);
+      const mmRating = minMax(ratingArr);
+      const mmComments = minMax(logCommentsArr);
+      const mmInterest = minMax(interestArr);
+
+      const normVal = (v, mm) => (mm.max === mm.min ? 0 : ((v - mm.min) / (mm.max - mm.min)) * 100);
+
+      scoredData = rawData.map((item, idx) => {
+        const sLikes = normVal(likesArr[idx], mmLikes);
+        const sRating = normVal(ratingArr[idx], mmRating);
+        const sComments = normVal(logCommentsArr[idx], mmComments);
+        const sInterest = normVal(interestArr[idx], mmInterest);
+
+        const totalScore =
+          sLikes * w.likes +
+          sRating * w.rating +
+          sComments * w.comments +
+          sInterest * w.interest;
+
+        return {
+          ...item,
+          likes: likesArr[idx],
+          ratingCount: ratingArr[idx],
+          comments: Number(item.comments) || 0,
+          interestDelta: interestArr[idx],
+          scores: { likes: sLikes, rating: sRating, comments: sComments, interest: sInterest },
+          weights: w,
+          totalScore
+        };
+      });
+
+      scoredData.sort((a, b) => b.totalScore - a.totalScore);
+      scoredData.forEach((item, idx) => {
+        item.totalRank = idx + 1;
+      });
+
+      renderTable();
+    }
+
+    // 4. 테이블 및 KPI 렌더링
+    function renderTable() {
+      const filtered = scoredData.filter(item => {
+        const matchDay = currentDay === "전체" || item.day === currentDay;
+        const matchQuery = !searchQuery || item.title.toLowerCase().includes(searchQuery.toLowerCase());
+        return matchDay && matchQuery;
+      });
+
+      // KPI 업데이트
+      el.kpiTotal.textContent = `${filtered.length.toLocaleString()}편`;
+      el.kpiFilterSub.textContent = currentDay === "전체" ? "전체 요일 기준" : `${currentDay}요웹툰 필터 적용`;
+
+      if (filtered.length > 0) {
+        const top = filtered[0];
+        el.kpiTopTitle.textContent = top.title;
+        el.kpiTopScore.textContent = `종합 ${top.totalScore.toFixed(1)}점 (${top.day} ${top.dayRank}위)`;
+
+        const maxLikeItem = [...filtered].sort((a, b) => b.likes - a.likes)[0];
+        el.kpiMaxLikes.textContent = maxLikeItem.likes.toLocaleString();
+        el.kpiMaxLikesTitle.textContent = maxLikeItem.title;
+
+        const avg = filtered.reduce((acc, cur) => acc + cur.totalScore, 0) / filtered.length;
+        el.kpiAvgScore.textContent = `${avg.toFixed(1)}점`;
+      } else {
+        el.kpiTopTitle.textContent = "-";
+        el.kpiTopScore.textContent = "-";
+        el.kpiMaxLikes.textContent = "-";
+        el.kpiMaxLikesTitle.textContent = "-";
+        el.kpiAvgScore.textContent = "-";
+      }
+
+      // 테이블 행 생성
+      el.rankingBody.innerHTML = filtered.map(item => {
+        let diffHtml = `<span class="diff new">NEW</span>`;
+        const prev = Number(item.prevTotalRank);
+        if (prev > 0) {
+          const delta = prev - item.totalRank;
+          if (delta > 0) diffHtml = `<span class="diff up">▲${delta}</span>`;
+          else if (delta < 0) diffHtml = `<span class="diff down">▼${Math.abs(delta)}</span>`;
+          else diffHtml = `<span class="diff same">-</span>`;
+        }
+
+        const deltaSign = item.interestDelta > 0 ? "+" : "";
+        return `
+          <tr data-rank="${item.totalRank}">
+            <td class="rank-cell">${item.totalRank}위${diffHtml}</td>
+            <td style="font-weight:700;">${escapeHtml(item.title)}</td>
+            <td><span class="day-pill">${escapeHtml(item.day)} · ${item.dayRank}위</span></td>
+            <td class="num">${item.likes.toLocaleString()}</td>
+            <td class="num">${item.ratingCount.toLocaleString()}</td>
+            <td class="num">${item.comments.toLocaleString()}</td>
+            <td class="num">${deltaSign}${item.interestDelta.toLocaleString()}</td>
+            <td class="num">
+              <div class="score-wrap">
+                <div class="score-bar-bg">
+                  <div class="score-bar-fill" style="width:${Math.min(100, item.totalScore).toFixed(1)}%"></div>
+                </div>
+                <span class="score-num">${item.totalScore.toFixed(1)}</span>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    // 5. 상세 모달
+    function openDetailModal(rank) {
+      const item = scoredData.find(d => d.totalRank === Number(rank));
+      if (!item) return;
+
+      el.modalTitle.textContent = `${item.totalRank}위. ${item.title}`;
+      el.modalSub.textContent = `${item.day}요웹툰 ${item.dayRank}위 · 종합 점수 ${item.totalScore.toFixed(2)}점`;
+
+      const rows = [
+        { name: "좋아요 수", raw: item.likes.toLocaleString(), score: item.scores.likes, contrib: item.scores.likes * item.weights.likes },
+        { name: "별점 참여자 수", raw: item.ratingCount.toLocaleString(), score: item.scores.rating, contrib: item.scores.rating * item.weights.rating },
+        { name: "댓글 수 (로그 변환)", raw: item.comments.toLocaleString(), score: item.scores.comments, contrib: item.scores.comments * item.weights.comments },
+        { name: "관심웹툰 증가량(Δ)", raw: item.interestDelta.toLocaleString(), score: item.scores.interest, contrib: item.scores.interest * item.weights.interest }
+      ];
+
+      el.modalBody.innerHTML = rows.map(r => `
+        <div class="metric-row">
+          <div class="metric-row-top">
+            <strong>${r.name} (${r.raw})</strong>
+            <span>정규화 ${r.score.toFixed(1)}점 → 기여 <strong>+${r.contrib.toFixed(1)}</strong></span>
+          </div>
+          <div class="metric-bar-bg">
+            <div class="metric-bar-fill" style="width:${Math.min(100, r.score).toFixed(1)}%"></div>
+          </div>
+        </div>
+      `).join("");
+
+      el.detailModal.classList.add("open");
+    }
+
+    // 6. CSV 파서 (따옴표 및 UTF-8 BOM 대응)
+    function parseCSV(text) {
+      const clean = text.replace(/^\uFEFF/, "").trim();
+      const lines = clean.split(/\r?\n/).filter(l => l.trim());
+      if (lines.length < 2) return [];
+
+      const splitLine = (line) => {
+        const res = [];
+        let cur = "", inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+            else inQuotes = !inQuotes;
+          } else if (ch === "," && !inQuotes) {
+            res.push(cur.trim()); cur = "";
+          } else {
+            cur += ch;
+          }
+        }
+        res.push(cur.trim());
+        return res;
+      };
+
+      const headers = splitLine(lines[0]);
+      return lines.slice(1).map(line => {
+        const cols = splitLine(line);
+        const obj = {};
+        headers.forEach((h, i) => { obj[h] = cols[i] ?? ""; });
+        return {
+          titleId: obj.titleId || "",
+          title: obj.title || obj["작품명"] || "무제",
+          day: obj.day || obj["요일"] || "월",
+          dayRank: Number(obj.dayRank || obj["요일내순위"]) || 0,
+          prevTotalRank: obj.prevTotalRank || "",
+          likes: Number(obj.likes) || 0,
+          ratingCount: Number(obj.ratingCount) || 0,
+          comments: Number(obj.comments) || 0,
+          interestDelta: Number(obj.interestDelta) || 0
+        };
+      });
+    }
+
+    // 7. GitHub Pages data/index.json 자동 로드
+    async function initGitHubPagesData() {
+      try {
+        const res = await fetch(`./data/index.json?t=${Date.now()}`);
+        if (!res.ok) throw new Error("index.json 없음");
+
+        const indexData = await res.json();
+        const files = indexData.files || [];
+        if (!files.length) throw new Error("수집된 CSV 없음");
+
+        el.weekSelect.innerHTML = files
+          .map((f, idx) => `<option value="${escapeHtml(f.path)}">${escapeHtml(f.date)}${idx === 0 ? " (최신)" : ""}</option>`)
+          .join("");
+
+        await loadCsvFromPath(files[0].path, files[0].date);
+      } catch (err) {
+        el.weekSelect.innerHTML = `<option value="">샘플 데이터 (로컬)</option>`;
+        el.statusBadge.textContent = "샘플 데이터 모드 (data/index.json 미연결)";
+        el.statusBadge.classList.add("local");
+        rawData = [...SAMPLE_DATA];
+        calculateRankings();
+      }
+    }
+
+    async function loadCsvFromPath(path, label) {
+      if (!path) return;
+      try {
+        const res = await fetch(`./${path}?t=${Date.now()}`);
+        if (!res.ok) throw new Error("CSV 로드 실패");
+        const text = await res.text();
+        const parsed = parseCSV(text);
+        if (parsed.length) {
+          rawData = parsed;
+          el.statusBadge.textContent = `GitHub 자동 수집 데이터 · ${label}`;
+          el.statusBadge.classList.remove("local");
+          calculateRankings();
+        }
+      } catch (err) {
+        alert("선택한 주차의 CSV 파일을 불러오지 못했습니다.");
+      }
+    }
+
+    // 8. 이벤트 바인딩
+    el.weekSelect.addEventListener("change", (e) => {
+      const opt = e.target.options[e.target.selectedIndex];
+      loadCsvFromPath(e.target.value, opt ? opt.textContent : "");
+    });
+
+    [el.wLikes, el.wRating, el.wComments, el.wInterest].forEach(input => {
+      input.addEventListener("input", calculateRankings);
+    });
+
+    el.resetWeightsBtn.addEventListener("click", () => {
+      el.wLikes.value = 40;
+      el.wRating.value = 25;
+      el.wComments.value = 20;
+      el.wInterest.value = 15;
+      calculateRankings();
+    });
+
+    el.dayTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest(".day-tab");
+      if (!btn) return;
+      document.querySelectorAll(".day-tab").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      currentDay = btn.dataset.day;
+      renderTable();
+    });
+
+    el.searchInput.addEventListener("input", (e) => {
+      searchQuery = e.target.value.trim();
+      renderTable();
+    });
+
+    el.rankingBody.addEventListener("click", (e) => {
+      const tr = e.target.closest("tr[data-rank]");
+      if (tr) openDetailModal(tr.dataset.rank);
+    });
+
+    el.closeModalBtn.addEventListener("click", () => el.detailModal.classList.remove("open"));
+    el.detailModal.addEventListener("click", (e) => {
+      if (e.target === el.detailModal) el.detailModal.classList.remove("open");
+    });
+
+    // 수동 파일 업로드 (CSV / JSON)
+    el.fileInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const text = ev.target.result;
+        if (file.name.endsWith(".json")) {
+          const json = JSON.parse(text);
+          rawData = Array.isArray(json) ? json : (json.webtoons || []);
+        } else {
+          rawData = parseCSV(text);
+        }
+        el.statusBadge.textContent = `수동 업로드 · ${file.name}`;
+        el.statusBadge.classList.add("local");
+        calculateRankings();
+      };
+      reader.readAsText(file, "utf-8");
+    });
+
+    // 샘플 CSV 다운로드
+    el.downloadSampleBtn.addEventListener("click", () => {
+      const headers = ["titleId", "title", "day", "dayRank", "prevTotalRank", "likes", "ratingCount", "comments", "interestDelta"];
+      const lines = [headers.join(",")].concat(
+        SAMPLE_DATA.map(d => headers.map(h => `"${String(d[h] ?? "").replace(/"/g, '""')}"`).join(","))
+      );
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "webtoon_metrics_sample.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    window.addEventListener("DOMContentLoaded", initGitHubPagesData);
+  </script>
+</body>
+</html>
