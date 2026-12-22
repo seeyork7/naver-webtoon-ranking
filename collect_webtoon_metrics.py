@@ -2,8 +2,9 @@ import csv
 import glob
 import json
 import os
+import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import requests
 
 # ================= 설정 =================
@@ -12,10 +13,10 @@ TOP_N_PER_DAY = 10         # 요일별 상위 N개만 수집 (전체 수집 시 
 REQUEST_DELAY = 0.4        # 요청 간 대기 시간(초) - 차단 방지용
 # ========================================
 
-os.makedirs("data", exist_ok=True)
-existing_csvs = sorted(glob.glob("data/webtoon_metrics_*.csv"))
-PREV_CSV_PATH = existing_csvs[-1] if existing_csvs else ""
+KST = timezone(timedelta(hours=9))
+os.makedirs("data/daily", exist_ok=True)
 
+WEEKDAY_KEYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
 DAY_MAP = {
     "MONDAY": "월", "TUESDAY": "화", "WEDNESDAY": "수",
     "THURSDAY": "목", "FRIDAY": "금", "SATURDAY": "토", "SUNDAY": "일",
@@ -30,14 +31,21 @@ HEADERS = {
     "Referer": "https://comic.naver.com/webtoon",
 }
 
+FIELDNAMES = [
+    "titleId", "title", "day", "dayRank", "prevTotalRank",
+    "likes", "ratingCount", "comments", "interestDelta",
+    "favoriteCount", "latestNo",
+]
 
-def load_previous_favorites(csv_path: str) -> dict:
-    """지난주 CSV에서 titleId별 관심웹툰 수를 불러옵니다."""
+
+def load_previous_favorites() -> dict:
+    """가장 최근 발행된 주간 CSV에서 titleId별 관심웹툰 수를 불러옵니다."""
+    existing_csvs = sorted(glob.glob("data/webtoon_metrics_*.csv"))
+    if not existing_csvs:
+        return {}
+
     prev_map = {}
-    if not csv_path or not os.path.exists(csv_path):
-        return prev_map
-
-    with open(csv_path, mode="r", encoding="utf-8-sig") as f:
+    with open(existing_csvs[-1], mode="r", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             try:
                 prev_map[str(row["titleId"])] = int(row.get("favoriteCount", 0))
@@ -47,7 +55,6 @@ def load_previous_favorites(csv_path: str) -> dict:
 
 
 def get_title_info(session: requests.Session, title_id: int) -> int:
-    """작품의 총 관심웹툰 수(favoriteCount) 조회"""
     url = f"https://comic.naver.com/api/article/list/info?titleId={title_id}"
     try:
         res = session.get(url, timeout=10)
@@ -58,7 +65,6 @@ def get_title_info(session: requests.Session, title_id: int) -> int:
 
 
 def get_latest_episode(session: requests.Session, title_id: int) -> tuple[int, int]:
-    """최신 무료 회차 번호(no)와 별점 참여자 수 반환"""
     url = f"https://comic.naver.com/api/article/list?titleId={title_id}&page=1"
     try:
         res = session.get(url, timeout=10)
@@ -67,21 +73,17 @@ def get_latest_episode(session: requests.Session, title_id: int) -> tuple[int, i
         if not articles:
             return 0, 0
         latest = articles[0]
-        no = int(latest.get("no", 0))
-        rating_count = int(latest.get("starScoreCount", 0))
-        return no, rating_count
+        return int(latest.get("no", 0)), int(latest.get("starScoreCount", 0))
     except Exception:
         return 0, 0
 
 
 def get_episode_likes(session: requests.Session, title_id: int, no: int) -> int:
-    """최신 회차 좋아요 수 조회"""
     if not no:
         return 0
     url = "https://common.like.naver.com/v1/search/contents"
-    params = {"q": f"COMIC[{title_id}_{no}]"}
     try:
-        res = session.get(url, params=params, timeout=10)
+        res = session.get(url, params={"q": f"COMIC[{title_id}_{no}]"}, timeout=10)
         res.raise_for_status()
         contents = res.json().get("contents", [])
         if contents and contents[0].get("reactions"):
@@ -94,18 +96,12 @@ def get_episode_likes(session: requests.Session, title_id: int, no: int) -> int:
 
 
 def get_episode_comments(session: requests.Session, title_id: int, no: int) -> int:
-    """최신 회차 총 댓글 수 조회"""
     if not no:
         return 0
     url = "https://apis.naver.com/commentBox/cbox/web_naver_list_jsonp.json"
     params = {
-        "ticket": "comic",
-        "pool": "cbox3",
-        "lang": "ko",
-        "country": "KR",
-        "objectId": f"{title_id}_{no}",
-        "pageSize": 1,
-        "page": 1,
+        "ticket": "comic", "pool": "cbox3", "lang": "ko", "country": "KR",
+        "objectId": f"{title_id}_{no}", "pageSize": 1, "page": 1,
     }
     headers = {**HEADERS, "Referer": f"https://comic.naver.com/webtoon/detail?titleId={title_id}&no={no}"}
     try:
@@ -119,76 +115,106 @@ def get_episode_comments(session: requests.Session, title_id: int, no: int) -> i
         return 0
 
 
-def collect_all():
+def collect_daily():
+    """자정(00:00 KST) 실행 시 방금 지나간 요일(1시간 전 기준)의 웹툰만 수집"""
+    now_kst = datetime.now(KST)
+    target_eng_day = WEEKDAY_KEYS[(now_kst - timedelta(hours=1)).weekday()]
+    kor_day = DAY_MAP[target_eng_day]
+
     session = requests.Session()
     session.headers.update(HEADERS)
+    prev_favs = load_previous_favorites()
 
-    prev_favs = load_previous_favorites(PREV_CSV_PATH)
-
-    list_url = "https://comic.naver.com/api/webtoon/titlelist/weekday"
-    res = session.get(list_url, params={"order": ORDER_TYPE}, timeout=15)
+    res = session.get(
+        "https://comic.naver.com/api/webtoon/titlelist/weekday",
+        params={"order": ORDER_TYPE},
+        timeout=15,
+    )
     res.raise_for_status()
-    title_list_map = res.json().get("titleListMap", {})
+    webtoons = res.json().get("titleListMap", {}).get(target_eng_day, [])
+    if TOP_N_PER_DAY:
+        webtoons = webtoons[:TOP_N_PER_DAY]
+
+    print(f"[{now_kst.strftime('%Y-%m-%d %H:%M KST')}] {kor_day}요웹툰({target_eng_day}) {len(webtoons)}개 수집 시작...")
 
     rows = []
-    metrics_cache = {}
+    for rank, item in enumerate(webtoons, start=1):
+        title_id = item.get("titleId")
+        title_name = item.get("titleName", "").strip()
 
-    for eng_day, kor_day in DAY_MAP.items():
-        webtoons = title_list_map.get(eng_day, [])
-        if TOP_N_PER_DAY:
-            webtoons = webtoons[:TOP_N_PER_DAY]
+        fav_count = get_title_info(session, title_id)
+        latest_no, rating_count = get_latest_episode(session, title_id)
+        likes = get_episode_likes(session, title_id, latest_no)
+        comments = get_episode_comments(session, title_id, latest_no)
+        time.sleep(REQUEST_DELAY)
 
-        print(f"\n[{kor_day}요웹툰] {len(webtoons)}개 수집 시작...")
+        prev_fav = prev_favs.get(str(title_id))
+        interest_delta = (fav_count - prev_fav) if prev_fav is not None else 0
 
-        for rank, item in enumerate(webtoons, start=1):
-            title_id = item.get("titleId")
-            title_name = item.get("titleName", "").strip()
+        rows.append({
+            "titleId": title_id,
+            "title": title_name,
+            "day": kor_day,
+            "dayRank": rank,
+            "prevTotalRank": "",
+            "likes": likes,
+            "ratingCount": rating_count,
+            "comments": comments,
+            "interestDelta": interest_delta,
+            "favoriteCount": fav_count,
+            "latestNo": latest_no,
+        })
+        print(f"  - {rank}위 {title_name}: 좋아요 {likes:,} | 댓글 {comments:,} | 관심 {fav_count:,}")
 
-            if title_id in metrics_cache:
-                fav_count, latest_no, likes, rating_count, comments = metrics_cache[title_id]
-            else:
-                fav_count = get_title_info(session, title_id)
-                latest_no, rating_count = get_latest_episode(session, title_id)
-                likes = get_episode_likes(session, title_id, latest_no)
-                comments = get_episode_comments(session, title_id, latest_no)
-                metrics_cache[title_id] = (fav_count, latest_no, likes, rating_count, comments)
-                time.sleep(REQUEST_DELAY)
-
-            prev_fav = prev_favs.get(str(title_id))
-            interest_delta = (fav_count - prev_fav) if prev_fav is not None else 0
-
-            rows.append({
-                "titleId": title_id,
-                "title": title_name,
-                "day": kor_day,
-                "dayRank": rank,
-                "prevTotalRank": "",
-                "likes": likes,
-                "ratingCount": rating_count,
-                "comments": comments,
-                "interestDelta": interest_delta,
-                "favoriteCount": fav_count,
-                "latestNo": latest_no,
-            })
-
-            print(f"  - {rank}위 {title_name}: 좋아요 {likes:,} | 댓글 {comments:,} | 관심 {fav_count:,}")
-
-    os.makedirs("data", exist_ok=True)
-    today = datetime.now().strftime("%Y-%m-%d")
-    filename = f"data/webtoon_metrics_{today}.csv"
-    fieldnames = [
-        "titleId", "title", "day", "dayRank", "prevTotalRank",
-        "likes", "ratingCount", "comments", "interestDelta",
-        "favoriteCount", "latestNo",
-    ]
-
-    with open(filename, mode="w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+    daily_file = f"data/daily/{target_eng_day}.csv"
+    with open(daily_file, mode="w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"\n수집 완료! 총 {len(rows)}개 항목이 '{filename}'에 저장되었습니다.")
+    print(f"일일 수집 완료: '{daily_file}' 저장됨.")
+
+
+def publish_weekly():
+    """수요일 발표: 7개 요일 파일이 모두 모이면 주간 CSV 병합 및 index.json 갱신"""
+    missing = [d for d in WEEKDAY_KEYS if not os.path.exists(f"data/daily/{d}.csv")]
+    if missing:
+        print(f"아직 7일 치가 모두 모이지 않아 발표를 건너뜁니다. (미수집 요일: {', '.join(missing)})")
+        return
+
+    merged_rows = []
+    for eng_day in WEEKDAY_KEYS:
+        with open(f"data/daily/{eng_day}.csv", mode="r", encoding="utf-8-sig") as f:
+            merged_rows.extend(list(csv.DictReader(f)))
+
+    today_kst = datetime.now(KST).strftime("%Y-%m-%d")
+    weekly_file = f"data/webtoon_metrics_{today_kst}.csv"
+    with open(weekly_file, mode="w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(merged_rows)
+
+    # index.json 갱신
+    files = sorted(glob.glob("data/webtoon_metrics_*.csv"), reverse=True)
+    payload = {
+        "updatedAt": datetime.now(KST).strftime("%Y-%m-%dT%H:%M:%S+09:00"),
+        "files": [
+            {
+                "date": os.path.basename(f).replace("webtoon_metrics_", "").replace(".csv", ""),
+                "path": f.replace("\\", "/"),
+            }
+            for f in files
+        ],
+    }
+    with open("data/index.json", "w", encoding="utf-8") as out:
+        json.dump(payload, out, ensure_ascii=False, indent=2)
+
+    print(f"수요일 주간 발표 완료! '{weekly_file}' ({len(merged_rows)}편) 및 data/index.json 갱신됨.")
 
 
 if __name__ == "__main__":
-    collect_all()
+    mode = sys.argv[1] if len(sys.argv) > 1 else "daily"
+    if mode == "publish":
+        publish_weekly()
+    else:
+        collect_daily()
