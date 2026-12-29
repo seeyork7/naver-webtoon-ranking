@@ -1,6 +1,10 @@
 {
-  "updatedAt": "2026-12-27T19:21:44Z",
+  "updatedAt": "2026-12-29T00:50:58Z",
   "files": [
+    {
+      "date": "2026-12-29",
+      "path": "data/webtoon_metrics_2026-12-29.csv"
+    },
     {
       "date": "2026-12-22",
       "path": "data/webtoon_metrics_2026-12-22.csv"
